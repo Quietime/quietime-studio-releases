@@ -13,21 +13,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Validate and publish release
+      - name: Check identity, signer and SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "build-tools;36.0.0"
+          python3 tools/verify_apk.py "${GITHUB_REF_NAME#incoming/}"
+      - name: Publish verified release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME#incoming/}"
-          APK="$(find . -maxdepth 1 -type f -name 'QuietimeStudio-*.apk' -print -quit)"
+          APK="QuietimeStudio-${TAG}.apk"
           SHA_FILE="${APK}.sha256"
-          test -n "$APK"
-          test -f "$SHA_FILE"
-          EXPECTED="$(cut -d ' ' -f 1 "$SHA_FILE")"
-          ACTUAL="$(sha256sum "$APK" | cut -d ' ' -f 1)"
-          test "$EXPECTED" = "$ACTUAL"
-          ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release already exists"
+            exit 1
+          fi
           gh release create "$TAG" "$APK#Quietime Studio APK" "$SHA_FILE#SHA-256" \
             --repo "$GITHUB_REPOSITORY" --title "Quietime Studio $TAG" --generate-notes
       - name: Remove one-time staging branch
